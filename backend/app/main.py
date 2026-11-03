@@ -944,3 +944,10 @@ def delete_trip(trip_id: str, current_user: User | None = Depends(_get_current_u
             path = Path(raw_path)
             if path.parent == UPLOAD_DIR:
                 path.unlink(missing_ok=True)
+
+
+# Optional standalone static SPA serving for single-container cloud deployments
+STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
+if STATIC_DIR.exists() and (STATIC_DIR / 'index.html').exists():
+    from fastapi.staticfiles import StaticFiles
+    app.mount('/', StaticFiles(directory=str(STATIC_DIR), html=True), name='static')

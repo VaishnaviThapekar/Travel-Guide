@@ -2677,6 +2677,17 @@ Friend 2: museums"
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
+                                        onClick={() => {
+                                            setShowShareModal(false);
+                                            setTimeout(() => window.print(), 250);
+                                        }}
+                                        className="rounded-2xl border border-coral/60 text-coral hover:bg-rose-50 px-4 py-2 text-xs font-bold transition shadow-sm"
+                                        title="Format and print or export as PDF"
+                                    >
+                                        🖨️ Print / PDF
+                                    </button>
+                                    <button
+                                        type="button"
                                         onClick={copyTripPlan}
                                         className="rounded-2xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
                                     >

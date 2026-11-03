@@ -1,0 +1,23 @@
+{
+  "name": "Journey AI — Global Travel Concierge",
+  "short_name": "Journey AI",
+  "description": "Autonomous AI travel planner with dynamic itineraries, offline guides, live currency, and global intelligence.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#17202b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ],
+  "categories": ["travel", "lifestyle", "navigation"]
+}

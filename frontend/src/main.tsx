@@ -10,6 +10,15 @@ import Signup from './auth/Signup.tsx';
 import ForgotPassword from './auth/ForgotPassword.tsx';
 import ResetPassword from './auth/ResetPassword.tsx';
 
+// Register Service Worker for offline PWA capabilities
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {
+            // Service worker registration ignored in environments without full HTTPS/workers
+        });
+    });
+}
+
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
         <AuthProvider>

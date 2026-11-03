@@ -630,3 +630,61 @@ body {
     background: #f3d3c7;
     content: '';
 }
+
+/* ==========================================================================
+   Print & PDF Export Stylesheet
+   Formats itinerary into an executive travel briefing document for PDF/Print
+   ========================================================================== */
+@media print {
+    body, html {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        font-size: 10.5pt !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    /* Hide UI controls, floating bars, inputs, tabs, and action buttons */
+    header,
+    nav,
+    button,
+    input,
+    textarea,
+    select,
+    .btn-cta,
+    .fixed,
+    .auth-controls,
+    [role="tablist"],
+    .agent-telemetry-strip {
+        display: none !important;
+    }
+
+    /* Expand main containers for clean full-page margins */
+    .max-w-7xl,
+    .min-h-screen {
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0.5cm !important;
+        min-height: auto !important;
+    }
+
+    /* Itinerary and info cards */
+    .itinerary-card,
+    .panel-card {
+        page-break-inside: avoid;
+        break-inside: avoid;
+        border: 1px solid #e2e8f0 !important;
+        box-shadow: none !important;
+        border-radius: 14px !important;
+        margin-bottom: 0.75rem !important;
+        background: #ffffff !important;
+    }
+
+    /* High contrast text */
+    h1, h2, h3, h4, strong {
+        color: #0f172a !important;
+    }
+    p, span {
+        color: #334155 !important;
+    }
+}
