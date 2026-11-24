@@ -1,15 +1,17 @@
 import os
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 
+DEV_FALLBACK_SECRET = "journey-ai-dev-insecure-secret-key-32charsmin-change-in-prod"
 SECRET_KEY = os.getenv("SECRET_KEY")
+
 if not SECRET_KEY:
     if os.getenv("APP_ENV", "development").lower() in {"production", "prod"}:
-        raise RuntimeError("SECRET_KEY must be configured in production")
-    SECRET_KEY = secrets.token_urlsafe(32)
+        raise RuntimeError("FATAL: SECRET_KEY environment variable must be set in production.")
+    SECRET_KEY = DEV_FALLBACK_SECRET
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 

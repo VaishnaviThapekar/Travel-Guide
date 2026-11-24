@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import AuthLayout from './AuthLayout.tsx';
-
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '/api');
+import api from '../services/api.ts';
 
 export default function ResetPassword() {
     const [searchParams] = useSearchParams();
@@ -33,15 +32,7 @@ export default function ResetPassword() {
 
         setSubmitting(true);
         try {
-            const res = await fetch(`${apiBaseUrl}/auth/reset-password`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: token.trim(), password }),
-            });
-            if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
-                throw new Error(typeof body.detail === 'string' ? body.detail : 'Invalid or expired reset token');
-            }
+            await api.post('/auth/reset-password', { token: token.trim(), password });
             setStatus('Password has been reset successfully! Redirecting to sign in...');
             setTimeout(() => {
                 navigate('/login');

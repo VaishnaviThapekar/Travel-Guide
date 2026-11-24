@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import useReveal from './hooks/useReveal.tsx';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth, authHeader } from './auth/AuthContext.tsx';
+import { getApiBaseUrl } from './services/api.ts';
 import {
     getScenicImageForDay,
     getDestinationHeroImage,
@@ -208,7 +209,7 @@ type ChatMessage = {
     text: string;
 };
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '/api');
+const apiBaseUrl = getApiBaseUrl();
 
 const featuredDestinations = FEATURED_GLOBAL_DESTINATIONS;
 

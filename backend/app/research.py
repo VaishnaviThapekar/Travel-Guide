@@ -8,10 +8,13 @@ from typing import Any
 from .travel_api import build_weather_response, search_places
 
 
-def _fetch_json(url: str, params: dict[str, Any] | None = None, timeout: int = 12) -> Any:
+def _fetch_json(url: str, params: dict[str, Any] | None = None, timeout: int = 4) -> Any:
     query = urllib.parse.urlencode(params or {})
     request_url = f"{url}?{query}" if query else url
-    request = urllib.request.Request(request_url, headers={"User-Agent": "AI-Travel-Guide/1.0"})
+    request = urllib.request.Request(
+        request_url,
+        headers={"User-Agent": "JourneyAI-TravelGuide/1.0 (contact: support@journeyai.travel)"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
@@ -23,6 +26,7 @@ def _geocode(destination: str) -> tuple[float, float] | None:
     payload = _fetch_json(
         "https://geocoding-api.open-meteo.com/v1/search",
         {"name": destination, "count": 1, "language": "en", "format": "json"},
+        timeout=4,
     )
     result = (payload.get("results") or [None])[0]
     if not result or result.get("latitude") is None or result.get("longitude") is None:
@@ -36,12 +40,12 @@ def _geocode(destination: str) -> tuple[float, float] | None:
 
 def _nearby_live_places(lat: float, lng: float) -> list[dict[str, Any]]:
     query = (
-        "[out:json][timeout:20];"
+        "[out:json][timeout:8];"
         "(nwr[\"tourism\"](around:5000,{lat},{lng});"
         "nwr[\"amenity\"=\"restaurant\"](around:5000,{lat},{lng}););"
         "out center tags 30;"
     ).format(lat=lat, lng=lng)
-    payload = _fetch_json("https://overpass-api.de/api/interpreter", {"data": query}, timeout=20)
+    payload = _fetch_json("https://overpass-api.de/api/interpreter", {"data": query}, timeout=4)
     results: list[dict[str, Any]] = []
     for item in (payload.get("elements") or [])[:20]:
         tags = item.get("tags") or {}

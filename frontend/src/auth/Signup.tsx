@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.tsx';
 import AuthLayout from './AuthLayout.tsx';
-
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '/api');
+import api from '../services/api.ts';
 
 export default function Signup() {
     const [email, setEmail] = useState('');
@@ -12,6 +11,7 @@ export default function Signup() {
     const [submitting, setSubmitting] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -19,18 +19,10 @@ export default function Signup() {
         setError('');
         setSubmitting(true);
         try {
-            const res = await fetch(`${apiBaseUrl}/auth/signup`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password }),
-            });
-            if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
-                throw new Error(typeof body.detail === 'string' ? body.detail : 'Signup failed');
-            }
-            const data = await res.json();
+            const data = await api.post<{ access_token: string }>('/auth/signup', { email, password });
             login(data.access_token);
-            navigate('/planner');
+            const redirectParam = new URLSearchParams(location.search).get('redirect');
+            navigate(redirectParam ? decodeURIComponent(redirectParam) : '/planner');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Signup failed');
         } finally {
@@ -39,7 +31,7 @@ export default function Signup() {
     }
 
     return (
-        <AuthLayout eyebrow="Create your account" title="Start planning beautifully" description="Save your India trips, remember your preferences, and let the assistant adapt every day to you.">
+        <AuthLayout eyebrow="Create your account" title="Start planning beautifully" description="Save your trips worldwide, remember your preferences, and let the assistant adapt every day to you.">
             <form onSubmit={handleSubmit} className="space-y-4">
                 <label className="auth-label">Email<input className="auth-input" placeholder="you@example.com" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
                 <label className="auth-label">Password<input className="auth-input" placeholder="At least 8 characters" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required /></label>

@@ -40,3 +40,6 @@ yarn.lock
 # System
 .DS_Store
 Thumbs.db
+
+*.bak
+.env

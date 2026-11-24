@@ -9,6 +9,7 @@ import Login from './auth/Login.tsx';
 import Signup from './auth/Signup.tsx';
 import ForgotPassword from './auth/ForgotPassword.tsx';
 import ResetPassword from './auth/ResetPassword.tsx';
+import ErrorBoundary from './components/ErrorBoundary.tsx';
 
 // Register Service Worker for offline PWA capabilities
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -21,17 +22,19 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
-        <AuthProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                <Routes>
-                    <Route path="/" element={<LandingPage />} />
-                    <Route path="/planner" element={<App />} />
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/signup" element={<Signup />} />
-                    <Route path="/forgot" element={<ForgotPassword />} />
-                    <Route path="/reset" element={<ResetPassword />} />
-                </Routes>
-            </BrowserRouter>
-        </AuthProvider>
+        <ErrorBoundary>
+            <AuthProvider>
+                <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                    <Routes>
+                        <Route path="/" element={<LandingPage />} />
+                        <Route path="/planner" element={<App />} />
+                        <Route path="/login" element={<Login />} />
+                        <Route path="/signup" element={<Signup />} />
+                        <Route path="/forgot" element={<ForgotPassword />} />
+                        <Route path="/reset" element={<ResetPassword />} />
+                    </Routes>
+                </BrowserRouter>
+            </AuthProvider>
+        </ErrorBoundary>
     </React.StrictMode>,
 );

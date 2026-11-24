@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.tsx';
 import AuthLayout from './AuthLayout.tsx';
-
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '/api');
+import api from '../services/api.ts';
 
 export default function Login() {
     const [email, setEmail] = useState('');
@@ -12,6 +11,7 @@ export default function Login() {
     const [submitting, setSubmitting] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -19,18 +19,10 @@ export default function Login() {
         setError('');
         setSubmitting(true);
         try {
-            const res = await fetch(`${apiBaseUrl}/auth/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password }),
-            });
-            if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
-                throw new Error(typeof body.detail === 'string' ? body.detail : 'Invalid credentials');
-            }
-            const data = await res.json();
+            const data = await api.post<{ access_token: string }>('/auth/login', { email, password });
             login(data.access_token);
-            navigate('/planner');
+            const redirectParam = new URLSearchParams(location.search).get('redirect');
+            navigate(redirectParam ? decodeURIComponent(redirectParam) : '/planner');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Login failed');
         } finally {

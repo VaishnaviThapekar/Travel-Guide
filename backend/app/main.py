@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 
@@ -56,6 +58,16 @@ def _utcnow() -> datetime:
 
 
 planner = TripPlannerAgent()
+def get_db():
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+api_router = APIRouter()
+
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True, parents=True)
 
@@ -146,10 +158,10 @@ _ensure_reset_columns()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in os.getenv('CORS_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173').split(',') if origin.strip()],
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_origins=[origin.strip() for origin in os.getenv('CORS_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:8000,http://127.0.0.1:8000').split(',') if origin.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -165,7 +177,10 @@ def _serialize_trip_context(trip: Trip | None) -> dict[str, Any] | None:
     }
 
 
-def _get_current_user_from_auth_header(authorization: str | None = Header(None)) -> User | None:
+def _get_current_user_from_auth_header(
+    authorization: str | None = Header(None),
+    session: Session = Depends(get_db),
+) -> User | None:
     if not authorization:
         return None
     try:
@@ -177,18 +192,17 @@ def _get_current_user_from_auth_header(authorization: str | None = Header(None))
     user_id = decode_access_token(token)
     if not user_id:
         return None
-    with SessionLocal() as session:
-        return session.get(User, user_id)
+    return session.get(User, user_id)
 
 
-@app.get("/health")
+@api_router.get("/health")
 def health() -> dict[str, str]:
     with SessionLocal() as session:
         trip_count = session.query(Trip).count()
     return {"status": "ok", "trips": str(trip_count)}
 
 
-@app.get("/destinations/search")
+@api_router.get("/destinations/search")
 def search_destinations(q: str = "") -> dict[str, list[dict[str, str]]]:
     catalogue: list[dict[str, str]] = []
     # Add all global countries
@@ -207,27 +221,27 @@ def search_destinations(q: str = "") -> dict[str, list[dict[str, str]]]:
     return {"results": results[:20] or catalogue[:10]}
 
 
-@app.get("/weather")
+@api_router.get("/weather")
 def weather(city: str = "") -> dict[str, Any]:
     return build_weather_response(city)
 
 
-@app.get("/maps/nearby")
+@api_router.get("/maps/nearby")
 def nearby(lat: float, lng: float) -> dict[str, Any]:
     return nearby_places(lat, lng)
 
 
-@app.get("/maps/route")
+@api_router.get("/maps/route")
 def route(stops: str = "Hotel,Fort,Museum,Lunch,Beach,Dinner") -> dict[str, Any]:
     return build_route([item.strip() for item in stops.split(',') if item.strip()])
 
 
-@app.get("/places/search")
+@api_router.get("/places/search")
 def places_search(q: str = "") -> dict[str, Any]:
     return search_places(q)
 
 
-@app.get("/faq/search")
+@api_router.get("/faq/search")
 def faq_search(q: str = "") -> dict[str, list[dict[str, str]]]:
     faqs = [
         {"question": "How should I get around India?", "answer": "Use metro systems in larger cities, app-based taxis for point-to-point trips, and book trains early for intercity travel."},
@@ -238,7 +252,7 @@ def faq_search(q: str = "") -> dict[str, list[dict[str, str]]]:
     return {"results": faqs}
 
 
-@app.get("/research")
+@api_router.get("/research")
 def research(destination: str = "Jaipur", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
     try:
         parsed_start = date.fromisoformat(start_date) if start_date else None
@@ -296,7 +310,7 @@ def _trip_to_list_item(trip: Trip) -> TripListItem:
     )
 
 
-@app.get("/trips", response_model=list[TripListItem])
+@api_router.get("/trips", response_model=list[TripListItem])
 def list_trips(current_user: User | None = Depends(_get_current_user_from_auth_header)) -> list[TripListItem]:
     user = _require_user(current_user)
     with SessionLocal() as session:
@@ -304,7 +318,7 @@ def list_trips(current_user: User | None = Depends(_get_current_user_from_auth_h
         return [_trip_to_list_item(trip) for trip in trips]
 
 
-@app.post("/auth/signup", response_model=TokenResponse)
+@api_router.post("/auth/signup", response_model=TokenResponse)
 def signup(payload: UserCreate):
     with SessionLocal() as session:
         existing = session.scalars(select(User).where(User.email == payload.email)).first()
@@ -318,7 +332,7 @@ def signup(payload: UserCreate):
         return TokenResponse(access_token=access_token)
 
 
-@app.post("/auth/login", response_model=TokenResponse)
+@api_router.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest):
     with SessionLocal() as session:
         user = session.scalars(select(User).where(User.email == payload.email)).first()
@@ -328,7 +342,7 @@ def login(payload: LoginRequest):
         return TokenResponse(access_token=access_token)
 
 
-@app.post("/auth/forgot-password")
+@api_router.post("/auth/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest):
     # In production, deliver this token through a trusted email provider instead of returning it.
     with SessionLocal() as session:
@@ -345,7 +359,7 @@ def forgot_password(payload: ForgotPasswordRequest):
         return {"status": "ok", "reset_token": reset_token}
 
 
-@app.post("/auth/reset-password")
+@api_router.post("/auth/reset-password")
 def reset_password(payload: ResetPasswordRequest):
     user_id = decode_access_token(payload.token, expected_type="password_reset")
     if not user_id:
@@ -379,13 +393,13 @@ def _require_owned_trip(session, trip_id: str, current_user: User | None) -> Tri
     return trip
 
 
-@app.get("/profile", response_model=ProfileResponse)
+@api_router.get("/profile", response_model=ProfileResponse)
 def get_profile(current_user: User | None = Depends(_get_current_user_from_auth_header)) -> ProfileResponse:
     user = _require_user(current_user)
     return ProfileResponse(email=user.email, profile=TravelProfile(**(user.profile_json or {})))
 
 
-@app.patch("/profile", response_model=ProfileResponse)
+@api_router.patch("/profile", response_model=ProfileResponse)
 def update_profile(payload: ProfileUpdate, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> ProfileResponse:
     user = _require_user(current_user)
     with SessionLocal() as session:
@@ -397,7 +411,7 @@ def update_profile(payload: ProfileUpdate, current_user: User | None = Depends(_
         return ProfileResponse(email=persisted_user.email, profile=payload.profile)
 
 
-@app.post("/destinations/recommend")
+@api_router.post("/destinations/recommend")
 def recommend_destinations(payload: DiscoveryRequest) -> dict[str, Any]:
     interests = {item.lower() for item in payload.interests}
     candidates = [
@@ -429,7 +443,7 @@ def recommend_destinations(payload: DiscoveryRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/destinations/compare")
+@api_router.post("/destinations/compare")
 def compare_destinations(payload: CompareRequest) -> dict[str, Any]:
     options: list[dict[str, Any]] = []
     for dest in (payload.first_destination, payload.second_destination):
@@ -462,7 +476,7 @@ def compare_destinations(payload: CompareRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/destinations/group-plan")
+@api_router.post("/destinations/group-plan")
 def group_plan(payload: GroupPlannerRequest) -> dict[str, Any]:
     preferences = [f"{traveler.get('name', 'Traveler')}: {traveler.get('preference', 'flexible')}" for traveler in payload.travelers]
     preference_text = ' · '.join(preferences)
@@ -482,7 +496,7 @@ def group_plan(payload: GroupPlannerRequest) -> dict[str, Any]:
     }
 
 
-@app.get("/travel/eco")
+@api_router.get("/travel/eco")
 def eco_recommendations(destination: str = "Jaipur") -> dict[str, Any]:
     city = destination.split(',')[0].strip() or "Jaipur"
     intel = resolve_country(destination)
@@ -494,7 +508,7 @@ def eco_recommendations(destination: str = "Jaipur") -> dict[str, Any]:
     }
 
 
-@app.get("/travel/recommendations")
+@api_router.get("/travel/recommendations")
 def travel_recommendations(destination: str = "Jaipur", budget: float = 100000) -> dict[str, Any]:
     city = destination.split(',')[0].strip() or "Jaipur"
     intel = resolve_country(destination)
@@ -514,7 +528,7 @@ def travel_recommendations(destination: str = "Jaipur", budget: float = 100000) 
     }
 
 
-@app.post("/assistant/chat", response_model=ChatResponse)
+@api_router.post("/assistant/chat", response_model=ChatResponse)
 def assistant_chat(payload: ChatRequest, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> ChatResponse:
     with SessionLocal() as session:
         trip: Trip | None = None
@@ -563,7 +577,7 @@ def assistant_chat(payload: ChatRequest, current_user: User | None = Depends(_ge
         return ChatResponse(**result)
 
 
-@app.post("/assistant/vision")
+@api_router.post("/assistant/vision")
 async def vision_assistant(files: list[UploadFile] = File(...), prompt: str = "Which option fits my itinerary best?") -> dict[str, Any]:
     images: list[dict[str, Any]] = []
     for file in files[:5]:
@@ -603,7 +617,7 @@ async def vision_assistant(files: list[UploadFile] = File(...), prompt: str = "W
         return {'provider': 'unavailable', 'analysis': 'The vision provider could not be reached. Your images were received; try again when the model service is available.', 'files': [image['name'] for image in images]}
 
 
-@app.post("/trips/{trip_id}/disrupt")
+@api_router.post("/trips/{trip_id}/disrupt")
 def disrupt_trip(trip_id: str, payload: DisruptionRequest, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> dict[str, Any]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -632,7 +646,7 @@ def disrupt_trip(trip_id: str, payload: DisruptionRequest, current_user: User | 
         }
 
 
-@app.post("/trips/{trip_id}/weather-replan")
+@api_router.post("/trips/{trip_id}/weather-replan")
 def weather_replan_trip(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> dict[str, Any]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -664,7 +678,7 @@ def weather_replan_trip(trip_id: str, current_user: User | None = Depends(_get_c
         }
 
 
-@app.post("/uploads", response_model=UploadMetaResponse)
+@api_router.post("/uploads", response_model=UploadMetaResponse)
 async def upload_file(
     file: UploadFile = File(...),
     trip_id: str | None = None,
@@ -726,7 +740,7 @@ async def upload_file(
                     'text': safe_name,
                     'amount_inr': None,
                     'place': None,
-                    'file_path': str(file_path),
+                    'file_path': f'/uploads/{unique_name}',
                     'created_at': _utcnow().isoformat(),
                 })
                 trip.journal_json = entries
@@ -734,20 +748,20 @@ async def upload_file(
 
     return UploadMetaResponse(
         file_name=safe_name,
-        file_path=str(file_path),
+        file_path=f'/uploads/{unique_name}',
         content_type=content_type,
         size=total_size,
     )
 
 
-@app.get("/trips/{trip_id}", response_model=TripResponse)
+@api_router.get("/trips/{trip_id}", response_model=TripResponse)
 def get_trip(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> TripResponse:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
         return _trip_to_response(trip)
 
 
-@app.get("/trips/{trip_id}/revisions", response_model=list[RevisionResponse])
+@api_router.get("/trips/{trip_id}/revisions", response_model=list[RevisionResponse])
 def list_trip_revisions(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> list[RevisionResponse]:
     with SessionLocal() as session:
         _require_owned_trip(session, trip_id, current_user)
@@ -760,7 +774,7 @@ def list_trip_revisions(trip_id: str, current_user: User | None = Depends(_get_c
         ]
 
 
-@app.get("/trips/{trip_id}/checklist", response_model=list[ChecklistItem])
+@api_router.get("/trips/{trip_id}/checklist", response_model=list[ChecklistItem])
 def get_trip_checklist(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> list[ChecklistItem]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -770,7 +784,7 @@ def get_trip_checklist(trip_id: str, current_user: User | None = Depends(_get_cu
         return [ChecklistItem(**item) for item in trip.checklist_json]
 
 
-@app.patch("/trips/{trip_id}/checklist", response_model=list[ChecklistItem])
+@api_router.patch("/trips/{trip_id}/checklist", response_model=list[ChecklistItem])
 def update_trip_checklist(trip_id: str, payload: ChecklistUpdate, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> list[ChecklistItem]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -796,7 +810,7 @@ def _journal_diary(entries: list[dict[str, Any]]) -> str:
     return ' '.join(parts)
 
 
-@app.get("/trips/{trip_id}/journal")
+@api_router.get("/trips/{trip_id}/journal")
 def get_trip_journal(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> dict[str, Any]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -804,7 +818,7 @@ def get_trip_journal(trip_id: str, current_user: User | None = Depends(_get_curr
         return {'entries': entries, 'diary': _journal_diary([entry.model_dump() for entry in entries])}
 
 
-@app.post("/trips/{trip_id}/journal")
+@api_router.post("/trips/{trip_id}/journal")
 def add_trip_journal_entry(trip_id: str, payload: JournalUpdate, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> dict[str, Any]:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -814,7 +828,7 @@ def add_trip_journal_entry(trip_id: str, payload: JournalUpdate, current_user: U
         return {'entry': payload.entry, 'diary': _journal_diary(entries)}
 
 
-@app.post("/trips/{trip_id}/expenses")
+@api_router.post("/trips/{trip_id}/expenses")
 def add_trip_expense(trip_id: str, payload: ExpenseRequest, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> dict[str, Any]:
     # Prioritize amount following currency symbol (₹, rs, inr), or fall back to any standalone number
     amount_match = re.search(r'(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?)', payload.message.lower())
@@ -842,7 +856,7 @@ def add_trip_expense(trip_id: str, payload: ExpenseRequest, current_user: User |
     return result
 
 
-@app.post("/trips", response_model=TripResponse)
+@api_router.post("/trips", response_model=TripResponse)
 def create_trip(payload: TripRequest, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> TripResponse:
     user = _require_user(current_user)
     plan = planner.generate(payload)
@@ -888,7 +902,7 @@ def create_trip(payload: TripRequest, current_user: User | None = Depends(_get_c
         return _trip_to_response(trip)
 
 
-@app.patch("/trips/{trip_id}/replan", response_model=TripResponse)
+@api_router.patch("/trips/{trip_id}/replan", response_model=TripResponse)
 def replan_trip(trip_id: str, update: ReplanRequest, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> TripResponse:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -918,7 +932,7 @@ def replan_trip(trip_id: str, update: ReplanRequest, current_user: User | None =
         trip.itinerary_json = plan["itinerary"]
         trip.data_source_notes_json = plan["data_source_notes"]
 
-        next_version = len(trip.revisions) + 1
+        next_version = max((revision.version for revision in trip.revisions), default=0) + 1
         session.add(
             TripRevision(
                 trip_id=trip.id,
@@ -932,7 +946,7 @@ def replan_trip(trip_id: str, update: ReplanRequest, current_user: User | None =
         return _trip_to_response(trip)
 
 
-@app.delete("/trips/{trip_id}", status_code=204)
+@api_router.delete("/trips/{trip_id}", status_code=204)
 def delete_trip(trip_id: str, current_user: User | None = Depends(_get_current_user_from_auth_header)) -> None:
     with SessionLocal() as session:
         trip = _require_owned_trip(session, trip_id, current_user)
@@ -941,13 +955,20 @@ def delete_trip(trip_id: str, current_user: User | None = Depends(_get_current_u
         session.commit()
     for raw_path in file_paths:
         if raw_path:
-            path = Path(raw_path)
-            if path.parent == UPLOAD_DIR:
+            filename = os.path.basename(raw_path)
+            path = UPLOAD_DIR / filename
+            if path.parent == UPLOAD_DIR and path.is_file():
                 path.unlink(missing_ok=True)
 
+
+# Serve uploaded media files
+app.mount('/uploads', StaticFiles(directory=str(UPLOAD_DIR)), name='uploads')
+
+# Include API routes under /api and root alias
+app.include_router(api_router, prefix='/api')
+app.include_router(api_router, prefix='', include_in_schema=False)
 
 # Optional standalone static SPA serving for single-container cloud deployments
 STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
 if STATIC_DIR.exists() and (STATIC_DIR / 'index.html').exists():
-    from fastapi.staticfiles import StaticFiles
     app.mount('/', StaticFiles(directory=str(STATIC_DIR), html=True), name='static')

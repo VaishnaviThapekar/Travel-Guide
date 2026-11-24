@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthLayout from './AuthLayout.tsx';
-
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '/api');
+import api from '../services/api.ts';
 
 export default function ForgotPassword() {
     const [email, setEmail] = useState('');
@@ -17,19 +16,13 @@ export default function ForgotPassword() {
         setResetToken(null);
         setSubmitting(true);
         try {
-            const res = await fetch(`${apiBaseUrl}/auth/forgot-password`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email }),
-            });
-            if (!res.ok) throw new Error('Request failed');
-            const data = await res.json();
+            const data = await api.post<{ status: string; reset_token?: string }>('/auth/forgot-password', { email });
             setStatus('If that email exists, a reset token was generated (dev mode).');
             if (data.reset_token) {
                 setResetToken(data.reset_token);
             }
         } catch (err) {
-            setStatus('Unable to request password reset');
+            setStatus(err instanceof Error ? err.message : 'Unable to request password reset');
         } finally {
             setSubmitting(false);
         }
@@ -59,15 +52,15 @@ export default function ForgotPassword() {
                         )}
                     </div>
                 )}
-                <div className="pt-2">
-                    <button className="auth-button w-full disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={submitting}>
-                        {submitting ? 'Requesting...' : 'Request reset'}
+                <div className="flex items-center justify-between gap-3 pt-2">
+                    <button className="auth-button disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={submitting}>
+                        {submitting ? 'Sending link...' : 'Send reset link'}
                     </button>
+                    <Link className="text-sm font-semibold text-[#ef775b]" to="/login">
+                        Back to sign in
+                    </Link>
                 </div>
             </form>
-            <p className="mt-8 text-sm text-[#69727c]">
-                <Link to="/login" className="font-bold text-[#ef775b]">← Back to sign in</Link>
-            </p>
         </AuthLayout>
     );
 }
