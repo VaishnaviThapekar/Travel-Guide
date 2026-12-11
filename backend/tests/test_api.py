@@ -110,6 +110,7 @@ def test_upload_requires_safe_type_and_size_limit():
     )
     assert accepted.status_code == 200
     file_path = accepted.json()["file_path"]
+    assert file_path.startswith("/uploads/")
     assert file_path.endswith(".upload")
     if os.path.exists(file_path):
         os.remove(file_path)
@@ -265,3 +266,95 @@ def test_add_trip_expense_handles_currency_and_categories():
     assert journal_resp.status_code == 200
     assert len(journal_resp.json()["entries"]) == 1
     assert journal_resp.json()["entries"][0]["amount_inr"] == 850.0
+
+
+def test_api_prefix_and_health_dual_mount():
+    root_health = client.get("/health")
+    api_health = client.get("/api/health")
+    assert root_health.status_code == 200
+    assert api_health.status_code == 200
+    assert root_health.json()["status"] == "ok"
+    assert api_health.json()["status"] == "ok"
+
+    api_places = client.get("/api/places/search?q=Lisbon")
+    assert api_places.status_code == 200
+    assert api_places.json()["source"] == "nominatim"
+    assert len(api_places.json()["results"]) >= 1
+
+
+def test_forgot_and_reset_password_flow():
+    email = f"{uuid4().hex}@example.com"
+    old_pw = "initial-password-123"
+    new_pw = "updated-password-456"
+
+    signup = client.post("/auth/signup", json={"email": email, "password": old_pw})
+    assert signup.status_code == 200
+
+    forgot = client.post("/auth/forgot-password", json={"email": email})
+    assert forgot.status_code == 200
+    reset_token = forgot.json()["reset_token"]
+
+    reset = client.post("/auth/reset-password", json={"token": reset_token, "password": new_pw})
+    assert reset.status_code == 200
+
+    assert client.post("/auth/login", json={"email": email, "password": old_pw}).status_code == 401
+    assert client.post("/auth/login", json={"email": email, "password": new_pw}).status_code == 200
+
+    # Reset token is single-use
+    reused = client.post("/auth/reset-password", json={"token": reset_token, "password": "another-password"})
+    assert reused.status_code == 400
+
+
+def test_weather_fallback_when_external_api_fails(monkeypatch):
+    from app import travel_api
+
+    def _fail(*args, **kwargs):
+        raise OSError("network offline")
+
+    travel_api._CACHE.clear()
+    monkeypatch.setattr("urllib.request.urlopen", _fail)
+
+    payload = build_weather_response("Jaipur")
+    assert payload["city"] == "Jaipur"
+    assert payload["source"] == "fallback"
+    assert payload["status"] == "unavailable"
+    assert len(payload["forecast"]) == 3
+
+
+def test_checklist_and_weather_replan_endpoints():
+    headers = _auth_headers()
+    created = client.post(
+        "/api/trips",
+        json={"destination": "Lisbon", "start_date": "2026-07-10", "end_date": "2026-07-12", "budget": 9000},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    trip_id = created.json()["trip_id"]
+
+    checklist_resp = client.get(f"/api/trips/{trip_id}/checklist", headers=headers)
+    assert checklist_resp.status_code == 200
+    items = checklist_resp.json()
+    assert len(items) >= 5
+    items[0]["checked"] = True
+
+    updated_checklist = client.patch(f"/api/trips/{trip_id}/checklist", json={"items": items}, headers=headers)
+    assert updated_checklist.status_code == 200
+    assert updated_checklist.json()[0]["checked"] is True
+
+    weather_replan = client.post(f"/api/trips/{trip_id}/weather-replan", headers=headers)
+    assert weather_replan.status_code == 200
+    replan_data = weather_replan.json()
+    assert replan_data["trip"]["version"] == 2
+    assert "rain" in replan_data["weather"]["condition"].lower()
+
+
+def test_research_report_endpoint():
+    ok_resp = client.get("/api/research?destination=Lisbon&start_date=2026-07-10&end_date=2026-07-12")
+    assert ok_resp.status_code == 200
+    data = ok_resp.json()
+    assert data["destination"] == "Lisbon"
+    assert data["status"] == "complete"
+    assert len(data["attractions_and_restaurants"]) >= 1
+
+    bad_dates = client.get("/api/research?destination=Lisbon&start_date=2026-07-12&end_date=2026-07-10")
+    assert bad_dates.status_code == 400
