@@ -32,5 +32,7 @@ jobs:
           node-version: "22"
       - name: Install frontend dependencies
         run: npm --prefix frontend install
+      - name: Run frontend unit and hook tests
+        run: npm --prefix frontend test
       - name: Type-check and build frontend
         run: npm --prefix frontend run build

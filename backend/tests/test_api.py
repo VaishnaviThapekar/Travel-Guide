@@ -358,3 +358,28 @@ def test_research_report_endpoint():
 
     bad_dates = client.get("/api/research?destination=Lisbon&start_date=2026-07-12&end_date=2026-07-10")
     assert bad_dates.status_code == 400
+
+
+def test_spa_fallback_serves_assets_and_client_routes(tmp_path):
+    from fastapi import FastAPI
+    from app.main import api_router, mount_spa
+
+    static_dir = tmp_path / "static"
+    assets_dir = static_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<html><body>Journey SPA</body></html>", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+    spa_app = FastAPI()
+    spa_app.include_router(api_router, prefix="/api")
+    mount_spa(spa_app, static_dir)
+    spa_client = TestClient(spa_app)
+
+    assert spa_client.get("/api/health").status_code == 200
+    assert spa_client.get("/api/unknown-endpoint").status_code == 404
+    assert spa_client.get("/").text == "<html><body>Journey SPA</body></html>"
+    assert spa_client.get("/planner").text == "<html><body>Journey SPA</body></html>"
+    assert spa_client.get("/login").text == "<html><body>Journey SPA</body></html>"
+    asset_resp = spa_client.get("/assets/app.js")
+    assert asset_resp.status_code == 200
+    assert "console.log('ok');" in asset_resp.text
