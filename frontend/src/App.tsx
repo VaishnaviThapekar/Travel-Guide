@@ -5,7 +5,7 @@ import useReveal from './hooks/useReveal.tsx';
 import { useAssistantConcierge } from './hooks/useAssistantConcierge.ts';
 import { useMapIntel } from './hooks/useMapIntel.ts';
 import { useTripJournal } from './hooks/useTripJournal.ts';
-import { getApiBaseUrl } from './services/api.ts';
+import api from './services/api.ts';
 import {
     FEATURED_GLOBAL_DESTINATIONS,
     getCountryMetadata,
@@ -35,8 +35,6 @@ import ConciergeTab from './components/tabs/ConciergeTab.tsx';
 import DiscoveryTab from './components/tabs/DiscoveryTab.tsx';
 import JournalTab from './components/tabs/JournalTab.tsx';
 import SavedTripsTab from './components/tabs/SavedTripsTab.tsx';
-
-const apiBaseUrl = getApiBaseUrl();
 
 type ActiveTab = 'planner' | 'intel' | 'chat' | 'discover' | 'journal' | 'trips';
 
@@ -118,21 +116,18 @@ export default function App() {
     );
 
     const intel = useMapIntel({
-        apiBaseUrl,
         initialDestination,
         onDestinationSelect: setDestination,
         onError: setError,
     });
 
     const journal = useTripJournal({
-        apiBaseUrl,
         authH,
         token,
         tripId,
     });
 
     const concierge = useAssistantConcierge({
-        apiBaseUrl,
         authH,
         tripId,
         onTripUpdate: async (updatedTrip) => {
@@ -367,25 +362,27 @@ export default function App() {
             setSavedTrips([]);
             return;
         }
-        const response = await fetch(`${apiBaseUrl}/trips`, { headers: { ...authH } });
-        if (!response.ok) {
-            return;
-        }
-        const items = (await response.json()) as TripListItem[];
-        setSavedTrips(items);
-        if (preferredTripId) {
-            setTripId(preferredTripId);
+        try {
+            const items = await api.get<TripListItem[]>('/trips', { headers: authH });
+            setSavedTrips(items);
+            if (preferredTripId) {
+                setTripId(preferredTripId);
+            }
+        } catch {
+            // 401 expiry handled centrally by api client
         }
     }
 
     async function refreshRevisions(activeTripId: string) {
         if (!token) return;
-        const response = await fetch(`${apiBaseUrl}/trips/${activeTripId}/revisions`, { headers: { ...authH } });
-        if (!response.ok) {
+        try {
+            const revisions = await api.get<RevisionApiResponse[]>(`/trips/${activeTripId}/revisions`, {
+                headers: authH,
+            });
+            setRevisionHistory(revisions);
+        } catch {
             setRevisionHistory([]);
-            return;
         }
-        setRevisionHistory((await response.json()) as RevisionApiResponse[]);
     }
 
     async function generatePlan() {
@@ -424,34 +421,23 @@ export default function App() {
         }
 
         try {
-            const tripResponse = await fetch(`${apiBaseUrl}/trips`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authH },
-                body: JSON.stringify(payload),
-            });
-
-            if (!tripResponse.ok) {
-                throw new Error('Trip generation failed');
-            }
-
-            const tripData = (await tripResponse.json()) as TripApiResponse;
+            const tripData = await api.post<TripApiResponse>('/trips', payload, { headers: authH });
             applyTripResponse(tripData);
 
-            const [weatherResponse, faqResponse, placesResponse] = await Promise.all([
-                fetch(`${apiBaseUrl}/weather?city=${encodeURIComponent(tripData.destination)}`),
-                fetch(`${apiBaseUrl}/faq/search?q=${encodeURIComponent(tripData.destination)}`),
-                fetch(`${apiBaseUrl}/places/search?q=${encodeURIComponent(tripData.destination)}`),
+            const [weatherRes, faqRes, placesRes] = await Promise.allSettled([
+                api.get<WeatherApiResponse>(`/weather?city=${encodeURIComponent(tripData.destination)}`),
+                api.get<FaqApiResponse>(`/faq/search?q=${encodeURIComponent(tripData.destination)}`),
+                api.get<PlaceApiResponse>(`/places/search?q=${encodeURIComponent(tripData.destination)}`),
             ]);
 
-            if (weatherResponse.ok) {
-                intel.setWeather((await weatherResponse.json()) as WeatherApiResponse);
+            if (weatherRes.status === 'fulfilled') {
+                intel.setWeather(weatherRes.value);
             }
-            if (faqResponse.ok) {
-                const faqData = (await faqResponse.json()) as FaqApiResponse;
-                intel.setFaqResults(faqData.results);
+            if (faqRes.status === 'fulfilled') {
+                intel.setFaqResults(faqRes.value.results);
             }
-            if (placesResponse.ok) {
-                const placesData = (await placesResponse.json()) as PlaceApiResponse;
+            if (placesRes.status === 'fulfilled') {
+                const placesData = placesRes.value;
                 intel.setPoiResults(
                     (placesData.results ?? []).slice(0, 6).map((place) => ({
                         name: place.name,
@@ -461,11 +447,10 @@ export default function App() {
 
                 const center = placesData.results?.[0];
                 if (center && typeof center.lat === 'number' && typeof center.lng === 'number') {
-                    const nearbyResponse = await fetch(
-                        `${apiBaseUrl}/maps/nearby?lat=${center.lat}&lng=${center.lng}`,
-                    );
-                    if (nearbyResponse.ok) {
-                        const nearbyData = (await nearbyResponse.json()) as MapApiResponse;
+                    try {
+                        const nearbyData = await api.get<MapApiResponse>(
+                            `/maps/nearby?lat=${center.lat}&lng=${center.lng}`,
+                        );
                         intel.setMapPlaces(
                             (nearbyData.places ?? []).slice(0, 3).map((place) => ({
                                 name: place.name,
@@ -478,6 +463,8 @@ export default function App() {
                                 ? 'No nearby mapped places found for this location.'
                                 : 'Map pins matched to the selected location.',
                         );
+                    } catch {
+                        // non-blocking nearby lookup
                     }
                     await intel.refreshMapForDestination(tripData.destination);
                     await intel.refreshRoute(tripData.destination);
@@ -528,20 +515,13 @@ export default function App() {
             return;
         }
         try {
-            const response = await fetch(`${apiBaseUrl}/trips/${tripIdToDelete}`, {
-                method: 'DELETE',
-                headers: { ...authH },
-            });
-            if (response.ok) {
-                if (tripId === tripIdToDelete) {
-                    setTripId('');
-                }
-                await refreshSavedTrips();
-            } else {
-                setError('Unable to delete trip');
+            await api.delete(`/trips/${tripIdToDelete}`, { headers: authH });
+            if (tripId === tripIdToDelete) {
+                setTripId('');
             }
-        } catch {
-            setError('Network error while deleting trip');
+            await refreshSavedTrips();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to delete trip');
         }
     }
 
@@ -550,18 +530,18 @@ export default function App() {
             concierge.setChatError('Generate or load a trip before checking for weather conflicts.');
             return;
         }
-        const response = await fetch(`${apiBaseUrl}/trips/${tripId}/weather-replan`, {
-            method: 'POST',
-            headers: { ...authH },
-        });
-        if (!response.ok) {
-            concierge.setChatError('Unable to replan around the current forecast.');
-            return;
+        try {
+            const data = await api.post<{ trip: TripApiResponse; notification: string }>(
+                `/trips/${tripId}/weather-replan`,
+                undefined,
+                { headers: authH },
+            );
+            applyTripResponse(data.trip, { syncInputs: false });
+            concierge.setChatMessages((prev) => [...prev, { role: 'assistant', text: data.notification }]);
+            await refreshRevisions(data.trip.trip_id);
+        } catch (err) {
+            concierge.setChatError(err instanceof Error ? err.message : 'Unable to replan around the current forecast.');
         }
-        const data = (await response.json()) as { trip: TripApiResponse; notification: string };
-        applyTripResponse(data.trip, { syncInputs: false });
-        concierge.setChatMessages((prev) => [...prev, { role: 'assistant', text: data.notification }]);
-        await refreshRevisions(data.trip.trip_id);
     }
 
     async function loadTrip(tripIdToLoad: string) {
@@ -569,11 +549,7 @@ export default function App() {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch(`${apiBaseUrl}/trips/${tripIdToLoad}`, { headers: { ...authH } });
-            if (!response.ok) {
-                throw new Error('Saved trip not found');
-            }
-            const tripData = (await response.json()) as TripApiResponse;
+            const tripData = await api.get<TripApiResponse>(`/trips/${tripIdToLoad}`, { headers: authH });
             applyTripResponse(tripData);
             journal.resetJournalAndChecklist();
             intel.resetIntelState();
@@ -603,23 +579,17 @@ export default function App() {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch(`${apiBaseUrl}/trips/${tripId}/replan`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', ...authH },
-                body: JSON.stringify({
+            const tripData = await api.patch<TripApiResponse>(
+                `/trips/${tripId}/replan`,
+                {
                     style,
                     budget,
                     interests: interests.split(',').map((item) => item.trim()).filter(Boolean),
                     food_preferences: [],
                     note: 'User requested a refreshed plan from current preferences',
-                }),
-            });
-
-            if (!response.ok) {
-                throw new Error('Unable to replan trip');
-            }
-
-            const tripData = (await response.json()) as TripApiResponse;
+                },
+                { headers: authH },
+            );
             applyTripResponse(tripData);
             setSubmitted(true);
             await refreshSavedTrips(tripData.trip_id);

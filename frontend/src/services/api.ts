@@ -14,6 +14,8 @@ export class ApiError extends Error {
     }
 }
 
+export const AUTH_TOKEN_EVENT = 'auth-token-changed';
+
 export function getApiBaseUrl(): string {
     return BASE_URL;
 }
@@ -27,6 +29,9 @@ export function setAuthToken(token: string | null): void {
         localStorage.setItem('auth_token', token);
     } else {
         localStorage.removeItem('auth_token');
+    }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent<string | null>(AUTH_TOKEN_EVENT, { detail: token }));
     }
 }
 

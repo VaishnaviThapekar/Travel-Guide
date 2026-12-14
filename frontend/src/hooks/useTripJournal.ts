@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import api, { ApiError } from '../services/api.ts';
 import type { ChecklistItem, JournalEntry, TravelProfile } from '../types/travel.ts';
 
 interface UseTripJournalParams {
-    apiBaseUrl: string;
+    apiBaseUrl?: string;
     authH: Record<string, string>;
     token: string | null;
     tripId: string;
@@ -11,7 +12,7 @@ interface UseTripJournalParams {
 /**
  * Manages trip journal entries, categorized expenses, pre-trip checklist items, and user travel profile.
  */
-export function useTripJournal({ apiBaseUrl, authH, token, tripId }: UseTripJournalParams) {
+export function useTripJournal({ authH, token, tripId }: UseTripJournalParams) {
     const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
     const [newChecklistLabel, setNewChecklistLabel] = useState('');
     const [newChecklistCategory, setNewChecklistCategory] = useState('Packing');
@@ -29,33 +30,41 @@ export function useTripJournal({ apiBaseUrl, authH, token, tripId }: UseTripJour
     });
     const [profileStatus, setProfileStatus] = useState('');
 
+    const requestOptions = authH.Authorization ? { headers: authH } : undefined;
+
     async function refreshProfile() {
         if (!token) {
             return;
         }
-        const response = await fetch(`${apiBaseUrl}/profile`, { headers: { ...authH } });
-        if (!response.ok) {
-            return;
+        try {
+            const data = await api.get<{ profile: TravelProfile }>('/profile', requestOptions);
+            setProfile(data.profile);
+        } catch {
+            // non-blocking
         }
-        const data = (await response.json()) as { profile: TravelProfile };
-        setProfile(data.profile);
     }
 
     async function saveProfile() {
         setProfileStatus('Saving profile...');
-        const response = await fetch(`${apiBaseUrl}/profile`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', ...authH },
-            body: JSON.stringify({ profile }),
-        });
-        setProfileStatus(response.ok ? 'Profile saved' : 'Sign in to save your profile');
+        try {
+            await api.patch('/profile', { profile }, requestOptions);
+            setProfileStatus('Profile saved');
+        } catch (err) {
+            if (err instanceof ApiError && err.status === 401) {
+                setProfileStatus('Sign in to save your profile');
+            } else {
+                setProfileStatus(err instanceof Error ? err.message : 'Sign in to save your profile');
+            }
+        }
     }
 
     async function refreshChecklist(activeTripId: string) {
         if (!token) return;
-        const response = await fetch(`${apiBaseUrl}/trips/${activeTripId}/checklist`, { headers: { ...authH } });
-        if (response.ok) {
-            setChecklist((await response.json()) as ChecklistItem[]);
+        try {
+            const items = await api.get<ChecklistItem[]>(`/trips/${activeTripId}/checklist`, requestOptions);
+            setChecklist(items);
+        } catch {
+            // non-blocking
         }
     }
 
@@ -75,25 +84,27 @@ export function useTripJournal({ apiBaseUrl, authH, token, tripId }: UseTripJour
         if (!tripId) {
             return;
         }
+        const previousChecklist = checklist;
         const nextItems = checklist.map((item) => (item.id === itemId ? { ...item, checked: !item.checked } : item));
         setChecklist(nextItems);
-        const response = await fetch(`${apiBaseUrl}/trips/${tripId}/checklist`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', ...authH },
-            body: JSON.stringify({ items: nextItems }),
-        });
-        if (!response.ok) {
-            setChecklist(checklist);
+        try {
+            await api.patch(`/trips/${tripId}/checklist`, { items: nextItems }, requestOptions);
+        } catch {
+            setChecklist(previousChecklist);
         }
     }
 
     async function refreshJournal(activeTripId: string) {
         if (!token) return;
-        const response = await fetch(`${apiBaseUrl}/trips/${activeTripId}/journal`, { headers: { ...authH } });
-        if (response.ok) {
-            const data = (await response.json()) as { entries: JournalEntry[]; diary: string };
+        try {
+            const data = await api.get<{ entries: JournalEntry[]; diary: string }>(
+                `/trips/${activeTripId}/journal`,
+                requestOptions,
+            );
             setJournalEntries(data.entries);
             setJournalDiary(data.diary);
+        } catch {
+            // non-blocking
         }
     }
 
@@ -110,16 +121,14 @@ export function useTripJournal({ apiBaseUrl, authH, token, tripId }: UseTripJour
             file_path: null,
             created_at: new Date().toISOString(),
         };
-        const response = await fetch(`${apiBaseUrl}/trips/${tripId}/journal`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authH },
-            body: JSON.stringify({ entry }),
-        });
-        if (response.ok) {
+        try {
+            await api.post(`/trips/${tripId}/journal`, { entry }, requestOptions);
             setJournalNote('');
             setJournalPlace('');
             setJournalExpense('');
             await refreshJournal(tripId);
+        } catch {
+            // non-blocking
         }
     }
 
@@ -127,15 +136,17 @@ export function useTripJournal({ apiBaseUrl, authH, token, tripId }: UseTripJour
         if (!tripId || !journalNote.trim() || !journalExpense) {
             return;
         }
-        const response = await fetch(`${apiBaseUrl}/trips/${tripId}/expenses`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authH },
-            body: JSON.stringify({ message: `₹${journalExpense} ${journalNote}` }),
-        });
-        if (response.ok) {
+        try {
+            await api.post(
+                `/trips/${tripId}/expenses`,
+                { message: `₹${journalExpense} ${journalNote}` },
+                requestOptions,
+            );
             setJournalNote('');
             setJournalExpense('');
             await refreshJournal(tripId);
+        } catch {
+            // non-blocking
         }
     }
 

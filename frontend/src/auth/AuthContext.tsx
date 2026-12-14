@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { AUTH_TOKEN_EVENT } from '../services/api.ts';
 
 const TOKEN_KEY = 'auth_token';
 
@@ -20,6 +21,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             localStorage.removeItem(TOKEN_KEY);
         }
     }, [token]);
+
+    useEffect(() => {
+        const handleTokenEvent = (event: Event) => {
+            const nextToken = (event as CustomEvent<string | null>).detail ?? null;
+            setToken((current) => (current === nextToken ? current : nextToken));
+        };
+        const handleStorage = (event: StorageEvent) => {
+            if (event.key === TOKEN_KEY) {
+                setToken((current) => (current === event.newValue ? current : event.newValue));
+            }
+        };
+        window.addEventListener(AUTH_TOKEN_EVENT, handleTokenEvent);
+        window.addEventListener('storage', handleStorage);
+        return () => {
+            window.removeEventListener(AUTH_TOKEN_EVENT, handleTokenEvent);
+            window.removeEventListener('storage', handleStorage);
+        };
+    }, []);
 
     const login = (t: string) => setToken(t);
     const logout = () => setToken(null);

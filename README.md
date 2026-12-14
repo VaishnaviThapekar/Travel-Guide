@@ -14,60 +14,76 @@ An intelligent, full-stack travel-planning application that dynamically generate
 
 ### 2. Intelligent Scenery & Photography Engine
 - **Curated High-Resolution Visuals**: Authentic Unsplash photography mapped per destination for hero banners, destination thumbnails, and day-by-day itinerary stops.
-- **Thematic Procedural Fallback**: Unlisted or off-the-beaten-path destinations procedurally load high-quality landscape collections (Alpine lakes, tropical coasts, European historic quarters, desert canyons) ensuring zero broken visuals.
+- **Thematic Procedural Fallback**: Unlisted or off-the-beaten-path destinations procedurally load high-quality landscape collections ensuring zero broken visuals.
 
 ### 3. Multi-Agent Architecture
-- **🧭 Route Strategist**: Optimizes daily landmark sequences to minimize commute fatigue and cluster nearby attractions.
-- **🌦️ Weather Sentinel**: Integrates real-time weather forecasts via Open-Meteo and can trigger rainy-day activity replanning.
-- **💰 Budget Auditor**: Tracks trip expenses across transport, lodging, dining, activities, local travel, and emergency reserves.
-- **🛡️ Safety Guardian**: Verifies emergency hotlines and safety advisories for peace of mind.
+- **Route Strategist**: Optimizes daily landmark sequences to minimize commute fatigue and cluster nearby attractions.
+- **Weather Sentinel**: Integrates real-time weather forecasts via Open-Meteo and triggers indoor/rainy-day activity replanning.
+- **Budget Auditor**: Tracks trip expenses across lodging, food, activities, local travel, and emergency reserves.
+- **Safety Guardian**: Surfaces destination-specific emergency hotlines and safety advisories.
 
 ### 4. Interactive Trip Studio & Toolkit
-- **Day-by-Day Itinerary Cards**: Morning, afternoon, and evening recommendations with transit tips and estimated costs.
-- **Audio Tour Guide (TTS)**: One-click synthetic voice narration for each day's plan.
-- **Activity Swap**: Instant alternative recommendations for any day plan.
-- **Offline Guide Export**: Clean, printable HTML/PDF export for travelers without mobile data.
-- **Interactive OpenStreetMap Embed**: Radius-based search for cafes, museums, monuments, and hospitals.
+- **Day-by-Day Itinerary Cards**: Morning, afternoon, and evening recommendations with transit tips, estimated costs, audio tour guide (TTS), and instant chill/rainy activity swapping.
+- **Offline Guide & PWA Support**: Clean print/PDF export, Markdown guide download, and offline service worker fallback ([`sw.js`](frontend/public/sw.js)).
+- **Interactive OpenStreetMap Embed**: Radius-based search for cafes, museums, monuments, and nearby places.
 - **Multimodal Vision Concierge**: Upload photos of hotels, tickets, or landmarks for AI recognition and itinerary fit.
-- **Packing Checklist & Travel Journal**: Checkable packing essentials and a photo-supported travel diary.
+- **Packing Checklist & Travel Journal**: Checkable packing essentials, categorized expense logging, and a photo-supported travel diary.
 
 ---
 
 ## Tech Stack
 
-- **Backend**: Python 3.11+, FastAPI, Pydantic v2, SQLite (PostgreSQL-ready with SQLAlchemy/Psycopg), JWT Auth (`python-jose`, `passlib`).
-- **Frontend**: React 18, TypeScript, Tailwind CSS, Vite, React Router v6 (v7 future-flag compliant).
-- **External Services**: Open-Meteo (Weather), OpenStreetMap / Overpass (Nearby Places & Geocoding).
+- **Backend**: Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (SQLite default / PostgreSQL-ready via `psycopg`), JWT Auth (`python-jose`, `passlib`).
+- **Frontend**: React 19, TypeScript, Tailwind CSS, Vite 6, React Router v6, Vitest + Testing Library.
+- **External Services**: Open-Meteo (Weather & Geocoding), OpenStreetMap / Nominatim / Overpass (Places & Routes), optional OpenAI / OpenRouter vision & chat models.
 
 ---
 
 ## Project Structure
 
 ```text
+├── .github/workflows/ci.yml   # GitHub Actions CI (pytest + vitest + vite build)
+├── .env.example               # Environment configuration template
+├── Dockerfile                 # Multi-stage single-container build
 ├── backend/
 │   ├── app/
-│   │   ├── main.py            # 32 FastAPI REST API endpoints
+│   │   ├── main.py            # FastAPI bootstrap, /api + root mounts, SPA fallback
+│   │   ├── deps.py            # Shared auth, ownership guards, serializers
+│   │   ├── routes/
+│   │   │   ├── auth.py        # Auth signup/login/reset & traveler profile routes
+│   │   │   ├── intel.py       # Weather, maps, POI, compare, research & eco routes
+│   │   │   ├── trips.py       # Trip CRUD, revisions, checklist, journal & uploads
+│   │   │   └── assistant.py   # AI Concierge chat & multimodal vision routes
 │   │   ├── countries.py       # Global country intelligence registry & alias resolver
 │   │   ├── catalog.py         # Destination suggestions and attraction database
 │   │   ├── planner.py         # Autonomous multi-agent itinerary planner
-│   │   ├── research.py        # Open-Meteo weather and Overpass map adapters
-│   │   ├── models.py          # SQLAlchemy database models (Users, Trips, Revisions)
+│   │   ├── travel_api.py      # Cached Open-Meteo / Nominatim / Overpass adapters
+│   │   ├── research.py        # Destination research report aggregator
+│   │   ├── models.py          # SQLAlchemy models (Users, Trips, TripRevisions)
 │   │   └── schemas.py         # Pydantic validation schemas
 │   ├── tests/
+│   │   ├── conftest.py        # Isolated temp DB/uploads & offline HTTP mocks
 │   │   ├── test_planner.py    # Unit tests for planner logic
-│   │   └── test_api.py        # Integration tests for all REST endpoints
+│   │   ├── test_api.py        # Integration tests for API routes & SPA fallback
+│   │   └── test_poi.py        # Place search endpoint test
 │   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx            # Main Trip Studio & multi-tab travel dashboard
-│   │   ├── LandingPage.tsx    # High-impact global discovery showcase
-│   │   ├── utils/
-│   │   │   └── globalTravelAtlas.ts # Curated photography engine & country metadata
-│   │   ├── auth/              # JWT auth views (Login, Signup, Forgot, Reset)
-│   │   └── index.css          # Design system, glassmorphism, animations
-│   ├── package.json
-│   └── vite.config.ts
-└── README.md
+└── frontend/
+    ├── public/                # PWA manifest, icons, and service worker (sw.js)
+    ├── src/
+    │   ├── App.tsx            # Trip Studio shell & modal orchestration
+    │   ├── LandingPage.tsx    # Global discovery showcase
+    │   ├── services/api.ts    # Centralized API client with 401 session sync
+    │   ├── auth/              # AuthContext & Login/Signup/Forgot/Reset views
+    │   ├── components/
+    │   │   ├── ErrorBoundary.tsx
+    │   │   ├── common/UIComponents.tsx
+    │   │   └── tabs/          # Planner, CountryIntel, Concierge, Discovery, Journal, SavedTrips
+    │   ├── hooks/             # useAssistantConcierge, useMapIntel, useTripJournal, useReveal
+    │   ├── types/travel.ts    # Shared domain TypeScript interfaces
+    │   └── utils/             # globalTravelAtlas.ts & itineraryBuilder.ts
+    ├── package.json
+    ├── vite.config.ts
+    └── vitest.config.ts
 ```
 
 ---
@@ -78,50 +94,42 @@ An intelligent, full-stack travel-planning application that dynamically generate
 - Python 3.11 or higher
 - Node.js 18 or higher & npm
 
-### 1. Run the Backend API
+### 1. Configure Environment (Optional for Dev)
 ```bash
-# Navigate to backend directory
+cp .env.example .env
+```
+In production (`APP_ENV=production`), `SECRET_KEY` must be set to a strong random string.
+
+### 2. Run the Backend API
+```bash
 cd backend
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Start the FastAPI server
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
-* Backend health check: `http://127.0.0.1:8000/health`
-* Interactive OpenAPI Swagger docs: `http://127.0.0.1:8000/docs`
+- Backend health check: `http://127.0.0.1:8000/api/health`
+- Interactive OpenAPI Swagger docs: `http://127.0.0.1:8000/docs`
 
-### 2. Run the Frontend Dev Server
+### 3. Run the Frontend Dev Server
 ```bash
-# Navigate to frontend directory
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start the Vite development server
 npm run dev
 ```
-* Open in browser: `http://localhost:5173`
+- Open in browser: `http://localhost:5173`
 
 ---
 
-## Running Tests
+## Running Tests & Builds
 
-Run the backend test suite:
 ```bash
-# Run planner unit tests
-python -m pytest backend/tests/test_planner.py -v
+# Backend test suite (uses isolated temp DB & mocked external HTTP APIs)
+python -m pytest backend/tests -v
 
-# Run full API endpoint test suite
-python -m pytest backend/tests/test_api.py -v
-```
+# Frontend unit & hook tests (Vitest + Testing Library)
+npm --prefix frontend test
 
-Verify frontend TypeScript compilation:
-```bash
-cd frontend
-npm run build
+# Frontend TypeScript check & production Vite bundle
+npm --prefix frontend run build
 ```
 
 ---

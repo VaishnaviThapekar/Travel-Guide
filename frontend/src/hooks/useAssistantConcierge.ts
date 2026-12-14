@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
+import api from '../services/api.ts';
 import type { ChatApiResponse, ChatMessage, TripApiResponse, UploadMeta } from '../types/travel.ts';
 import { delay } from '../utils/itineraryBuilder.ts';
 
 interface UseAssistantConciergeParams {
-    apiBaseUrl: string;
+    apiBaseUrl?: string;
     authH: Record<string, string>;
     tripId: string;
     onTripUpdate: (updatedTrip: TripApiResponse) => Promise<void> | void;
@@ -26,7 +27,6 @@ type SpeechRecognitionInstance = {
  * Manages AI Concierge chat streaming, voice input, multimodal vision analysis, and document uploads.
  */
 export function useAssistantConcierge({
-    apiBaseUrl,
     authH,
     tripId,
     onTripUpdate,
@@ -49,6 +49,7 @@ export function useAssistantConcierge({
     const [voiceActive, setVoiceActive] = useState(false);
 
     const recognitionRef = useRef<{ stop: () => void } | null>(null);
+    const requestOptions = authH.Authorization ? { headers: authH } : undefined;
 
     async function askAssistant(providedText?: string) {
         const text = (providedText ?? chatInput).trim();
@@ -64,17 +65,11 @@ export function useAssistantConcierge({
         }
 
         try {
-            const response = await fetch(`${apiBaseUrl}/assistant/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authH },
-                body: JSON.stringify({ message: text, trip_id: tripId || null }),
-            });
-
-            if (!response.ok) {
-                throw new Error('Assistant request failed');
-            }
-
-            const data = (await response.json()) as ChatApiResponse;
+            const data = await api.post<ChatApiResponse>(
+                '/assistant/chat',
+                { message: text, trip_id: tripId || null },
+                requestOptions,
+            );
             const tokens = data.stream_tokens?.length ? data.stream_tokens : data.reply.split(' ');
 
             if (data.trip_update) {
@@ -118,17 +113,7 @@ export function useAssistantConcierge({
         }
 
         try {
-            const response = await fetch(`${apiBaseUrl}/uploads`, {
-                method: 'POST',
-                headers: { ...authH },
-                body: formData,
-            });
-
-            if (!response.ok) {
-                throw new Error('Upload failed');
-            }
-
-            const uploaded = (await response.json()) as UploadMeta;
+            const uploaded = await api.upload<UploadMeta>('/uploads', formData, requestOptions);
             setUploadFiles((prev) => [uploaded, ...prev]);
             setUploadStatus(`${uploaded.file_name} uploaded successfully.`);
             if (tripId) {
@@ -152,9 +137,10 @@ export function useAssistantConcierge({
         visionFiles.forEach((file) => formData.append('files', file));
         formData.append('prompt', visionPrompt);
         try {
-            const response = await fetch(`${apiBaseUrl}/assistant/vision`, { method: 'POST', body: formData });
-            const data = (await response.json()) as { analysis?: string };
+            const data = await api.upload<{ analysis?: string }>('/assistant/vision', formData);
             setVisionResult(data.analysis ?? 'No visual analysis returned.');
+        } catch (err) {
+            setVisionResult(err instanceof Error ? err.message : 'Vision analysis failed.');
         } finally {
             setVisionLoading(false);
         }

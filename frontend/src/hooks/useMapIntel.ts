@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import api from '../services/api.ts';
 import type {
     ComparisonOption,
     DestinationRecommendation,
@@ -12,7 +13,7 @@ import type {
 } from '../types/travel.ts';
 
 interface UseMapIntelParams {
-    apiBaseUrl: string;
+    apiBaseUrl?: string;
     initialDestination: string;
     onDestinationSelect: (dest: string) => void;
     onError: (message: string) => void;
@@ -22,7 +23,6 @@ interface UseMapIntelParams {
  * Manages live maps, routes, weather forecasts, POIs, research reports, destination discovery, and comparisons.
  */
 export function useMapIntel({
-    apiBaseUrl,
     initialDestination,
     onDestinationSelect,
     onError,
@@ -62,12 +62,7 @@ export function useMapIntel({
         setMapPlaces([]);
         setMapStatus('Searching map data...');
         try {
-            const response = await fetch(`${apiBaseUrl}/places/search?q=${encodeURIComponent(dest)}`);
-            if (!response.ok) {
-                setMapStatus('Map search failed. Try the destination name again.');
-                return;
-            }
-            const data = (await response.json()) as PlaceApiResponse;
+            const data = await api.get<PlaceApiResponse>(`/places/search?q=${encodeURIComponent(dest)}`);
             const firstMatch = data.results?.[0];
             if (!firstMatch || typeof firstMatch.lat !== 'number' || typeof firstMatch.lng !== 'number') {
                 setMapStatus('No mapped result with usable coordinates was found.');
@@ -96,10 +91,11 @@ export function useMapIntel({
 
     async function refreshRoute(dest: string) {
         const stops = `${dest},${dest} Fort,${dest} Museum,${dest} Lunch,${dest} Beach,${dest} Dinner`;
-        const response = await fetch(`${apiBaseUrl}/maps/route?stops=${encodeURIComponent(stops)}`);
-        if (response.ok) {
-            const data = (await response.json()) as { stops: RouteStop[] };
+        try {
+            const data = await api.get<{ stops: RouteStop[] }>(`/maps/route?stops=${encodeURIComponent(stops)}`);
             setRouteStops(data.stops);
+        } catch {
+            // non-blocking
         }
     }
 
@@ -116,51 +112,51 @@ export function useMapIntel({
 
     async function refreshEcoRecommendations(dest: string) {
         try {
-            const response = await fetch(`${apiBaseUrl}/travel/eco?destination=${encodeURIComponent(dest)}`);
-            if (response.ok) {
-                setEcoTips(
-                    (await response.json()) as {
-                        destination: string;
-                        mode: string;
-                        priorities: string[];
-                        hotel_preference: string;
-                    },
-                );
-            }
+            const data = await api.get<{
+                destination: string;
+                mode: string;
+                priorities: string[];
+                hotel_preference: string;
+            }>(`/travel/eco?destination=${encodeURIComponent(dest)}`);
+            setEcoTips(data);
         } catch {
             // non-blocking
         }
     }
 
     async function refreshTravelRecommendations(dest: string, budgetAmount: number) {
-        const response = await fetch(
-            `${apiBaseUrl}/travel/recommendations?destination=${encodeURIComponent(dest)}&budget=${budgetAmount}`,
-        );
-        if (response.ok) {
-            setTravelRecommendations((await response.json()) as TravelRecommendations);
+        try {
+            const data = await api.get<TravelRecommendations>(
+                `/travel/recommendations?destination=${encodeURIComponent(dest)}&budget=${budgetAmount}`,
+            );
+            setTravelRecommendations(data);
+        } catch {
+            // non-blocking
         }
     }
 
     async function refreshResearch(dest: string, start: string, end: string) {
-        const response = await fetch(
-            `${apiBaseUrl}/research?destination=${encodeURIComponent(dest)}&start_date=${start}&end_date=${end}`,
-        );
-        if (response.ok) {
-            setResearchReport((await response.json()) as ResearchReport);
+        try {
+            const data = await api.get<ResearchReport>(
+                `/research?destination=${encodeURIComponent(dest)}&start_date=${start}&end_date=${end}`,
+            );
+            setResearchReport(data);
+        } catch {
+            // non-blocking
         }
     }
 
     async function refreshWeatherAndFaq(dest: string) {
-        const [weatherResponse, faqResponse, placesResponse] = await Promise.all([
-            fetch(`${apiBaseUrl}/weather?city=${encodeURIComponent(dest)}`),
-            fetch(`${apiBaseUrl}/faq/search?q=${encodeURIComponent(dest)}`),
-            fetch(`${apiBaseUrl}/places/search?q=${encodeURIComponent(dest)}`),
+        const [weatherRes, faqRes, placesRes] = await Promise.allSettled([
+            api.get<WeatherApiResponse>(`/weather?city=${encodeURIComponent(dest)}`),
+            api.get<FaqApiResponse>(`/faq/search?q=${encodeURIComponent(dest)}`),
+            api.get<PlaceApiResponse>(`/places/search?q=${encodeURIComponent(dest)}`),
         ]);
-        if (weatherResponse.ok) setWeather((await weatherResponse.json()) as WeatherApiResponse);
-        if (faqResponse.ok) setFaqResults(((await faqResponse.json()) as FaqApiResponse).results);
-        if (placesResponse.ok) {
+        if (weatherRes.status === 'fulfilled') setWeather(weatherRes.value);
+        if (faqRes.status === 'fulfilled') setFaqResults(faqRes.value.results);
+        if (placesRes.status === 'fulfilled') {
             setPoiResults(
-                (((await placesResponse.json()) as PlaceApiResponse).results ?? [])
+                (placesRes.value.results ?? [])
                     .slice(0, 6)
                     .map((place) => ({ name: place.name, category: place.category })),
             );
@@ -170,20 +166,15 @@ export function useMapIntel({
     async function discoverIndia(budget: number, durationDays: number, interests: string[], startDate: string) {
         setDiscovering(true);
         try {
-            const response = await fetch(`${apiBaseUrl}/destinations/recommend`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    budget,
-                    duration_days: Math.max(durationDays, 1),
-                    interests,
-                    month: Number(startDate.slice(5, 7)),
-                }),
+            const data = await api.post<{ results: DestinationRecommendation[] }>('/destinations/recommend', {
+                budget,
+                duration_days: Math.max(durationDays, 1),
+                interests,
+                month: Number(startDate.slice(5, 7)),
             });
-            if (response.ok) {
-                const data = (await response.json()) as { results: DestinationRecommendation[] };
-                setDestinationRecommendations(data.results);
-            }
+            setDestinationRecommendations(data.results);
+        } catch {
+            // non-blocking
         } finally {
             setDiscovering(false);
         }
@@ -192,24 +183,15 @@ export function useMapIntel({
     async function compareDestinations() {
         setComparing(true);
         try {
-            const response = await fetch(`${apiBaseUrl}/destinations/compare`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    first_destination: compareFirst,
-                    second_destination: compareSecond,
-                    budget: compareBudget,
-                    duration_days: compareDays,
-                }),
+            const data = await api.post<{ options: ComparisonOption[] }>('/destinations/compare', {
+                first_destination: compareFirst,
+                second_destination: compareSecond,
+                budget: compareBudget,
+                duration_days: compareDays,
             });
-            if (response.ok) {
-                const data = (await response.json()) as { options: ComparisonOption[] };
-                setComparison(data.options || []);
-            } else {
-                onError('Comparison failed. Check destinations and budget.');
-            }
-        } catch {
-            onError('Network error while comparing destinations');
+            setComparison(data.options || []);
+        } catch (err) {
+            onError(err instanceof Error ? err.message : 'Comparison failed. Check destinations and budget.');
         } finally {
             setComparing(false);
         }
@@ -229,18 +211,15 @@ export function useMapIntel({
                 onError('Add at least one traveler with name and preference (e.g. Rahul: culture).');
                 return;
             }
-            const response = await fetch(`${apiBaseUrl}/destinations/group-plan`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ destination, budget, duration_days: durationDays, travelers }),
+            const data = await api.post<GroupPlan>('/destinations/group-plan', {
+                destination,
+                budget,
+                duration_days: durationDays,
+                travelers,
             });
-            if (response.ok) {
-                setGroupPlan((await response.json()) as GroupPlan);
-            } else {
-                onError('Unable to create group plan.');
-            }
-        } catch {
-            onError('Network error while creating group plan');
+            setGroupPlan(data);
+        } catch (err) {
+            onError(err instanceof Error ? err.message : 'Unable to create group plan.');
         } finally {
             setGrouping(false);
         }
