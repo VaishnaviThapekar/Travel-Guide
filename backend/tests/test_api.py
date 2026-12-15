@@ -383,3 +383,45 @@ def test_spa_fallback_serves_assets_and_client_routes(tmp_path):
     asset_resp = spa_client.get("/assets/app.js")
     assert asset_resp.status_code == 200
     assert "console.log('ok');" in asset_resp.text
+
+
+def test_restore_trip_revision_restores_snapshot_and_creates_new_version():
+    headers = _auth_headers()
+    created = client.post(
+        "/api/trips",
+        json={
+            "destination": "Goa",
+            "start_date": "2026-11-10",
+            "end_date": "2026-11-12",
+            "budget": 9000,
+            "style": "slow",
+            "interests": ["food", "culture"],
+        },
+        headers=headers,
+    )
+    assert created.status_code == 200
+    original = created.json()
+    trip_id = original["trip_id"]
+
+    revised = client.patch(
+        f"/api/trips/{trip_id}/replan",
+        json={"budget": 6000, "style": "budget", "note": "Cut budget"},
+        headers=headers,
+    )
+    assert revised.status_code == 200
+    assert revised.json()["version"] == 2
+    assert revised.json()["budget"] == 6000
+
+    restored = client.post(f"/api/trips/{trip_id}/revisions/1/restore", headers=headers)
+    assert restored.status_code == 200
+    restored_data = restored.json()
+    assert restored_data["version"] == 3
+    assert restored_data["budget"] == 9000
+    assert restored_data["style"] == "slow"
+    assert restored_data["itinerary"] == original["itinerary"]
+
+    revisions = client.get(f"/api/trips/{trip_id}/revisions", headers=headers)
+    assert [item["version"] for item in revisions.json()] == [3, 2, 1]
+    assert "Restored from version 1" in revisions.json()[0]["note"]
+
+    assert client.post(f"/api/trips/{trip_id}/revisions/999/restore", headers=headers).status_code == 404

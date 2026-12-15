@@ -234,6 +234,81 @@ def list_trip_revisions(
         ]
 
 
+@router.post("/trips/{trip_id}/revisions/{version}/restore", response_model=TripResponse)
+def restore_trip_revision(
+    trip_id: str,
+    version: int,
+    current_user: User | None = Depends(get_current_user_from_auth_header),
+) -> TripResponse:
+    with SessionLocal() as session:
+        trip = require_owned_trip(session, trip_id, current_user)
+        target = session.scalars(
+            select(TripRevision).where(TripRevision.trip_id == trip_id, TripRevision.version == version)
+        ).first()
+        if target is None:
+            raise HTTPException(status_code=404, detail=f"Revision version {version} not found")
+
+        snapshot = target.payload_json or {}
+        request_meta = snapshot.get("request") if isinstance(snapshot.get("request"), dict) else {}
+        update_meta = snapshot.get("update") if isinstance(snapshot.get("update"), dict) else {}
+
+        if isinstance(snapshot.get("itinerary"), list):
+            trip.itinerary_json = snapshot["itinerary"]
+        if isinstance(snapshot.get("summary"), str) and snapshot["summary"].strip():
+            trip.summary = snapshot["summary"]
+
+        restored_budget = snapshot.get("budget") or update_meta.get("budget") or request_meta.get("budget")
+        if restored_budget is not None:
+            trip.budget = float(restored_budget)
+
+        restored_style = snapshot.get("style") or update_meta.get("style") or request_meta.get("style")
+        if isinstance(restored_style, str) and restored_style.strip():
+            trip.style = restored_style
+
+        if isinstance(snapshot.get("budget_breakdown"), dict):
+            trip.budget_breakdown_json = snapshot["budget_breakdown"]
+
+        restored_interests = (
+            update_meta.get("interests")
+            if update_meta.get("interests") is not None
+            else request_meta.get("interests")
+        )
+        if isinstance(restored_interests, list):
+            trip.interests_json = restored_interests
+
+        restored_food = (
+            update_meta.get("food_preferences")
+            if update_meta.get("food_preferences") is not None
+            else request_meta.get("food_preferences")
+        )
+        if isinstance(restored_food, list):
+            trip.food_preferences_json = restored_food
+
+        if isinstance(snapshot.get("data_source_notes"), list):
+            trip.data_source_notes_json = snapshot["data_source_notes"]
+
+        next_version = max((revision.version for revision in trip.revisions), default=0) + 1
+        session.add(
+            TripRevision(
+                trip_id=trip.id,
+                version=next_version,
+                note=f"Restored from version {version}",
+                payload_json={
+                    "restored_from_version": version,
+                    "summary": trip.summary,
+                    "budget": trip.budget,
+                    "style": trip.style,
+                    "budget_breakdown": trip.budget_breakdown_json,
+                    "itinerary": trip.itinerary_json,
+                    "data_source_notes": trip.data_source_notes_json,
+                },
+            )
+        )
+        session.commit()
+        session.refresh(trip)
+        return trip_to_response(trip)
+
+
 @router.get("/trips/{trip_id}/checklist", response_model=list[ChecklistItem])
 def get_trip_checklist(
     trip_id: str,

@@ -9,6 +9,8 @@ interface SavedTripsTabProps {
     loadTrip: (tripId: string) => void | Promise<void>;
     deleteTrip: (tripId: string, event: React.MouseEvent) => void | Promise<void>;
     revisionHistory: RevisionApiResponse[];
+    restoreRevision?: (version: number) => void | Promise<void>;
+    loading?: boolean;
     profile: TravelProfile;
     setProfile: React.Dispatch<React.SetStateAction<TravelProfile>>;
     saveProfile: () => void | Promise<void>;
@@ -23,6 +25,8 @@ export default function SavedTripsTab({
     loadTrip,
     deleteTrip,
     revisionHistory,
+    restoreRevision,
+    loading = false,
     profile,
     setProfile,
     saveProfile,
@@ -96,15 +100,40 @@ export default function SavedTripsTab({
                 <Panel title="Revision History" subtitle="Versioned changes & rollbacks" icon="📜">
                     <div className="grid gap-2.5 text-sm text-slate-700">
                         {revisionHistory.length > 0 ? (
-                            revisionHistory.map((revision) => (
-                                <div key={`${revision.version}-${revision.created_at}`} className="rounded-2xl border border-slate-200/80 bg-slate-50 p-3">
-                                    <div className="flex items-center justify-between gap-3">
-                                        <p className="font-bold text-ink">Version {revision.version}</p>
-                                        <p className="text-xs uppercase tracking-[0.2em] font-semibold text-slate-400">{new Date(revision.created_at).toLocaleString()}</p>
-                                    </div>
-                                    <p className="mt-1 text-xs text-slate-600">{revision.note}</p>
-                                </div>
-                            ))
+                            (() => {
+                                const latestVersion = Math.max(...revisionHistory.map((item) => item.version));
+                                return revisionHistory.map((revision) => {
+                                    const isLatest = revision.version === latestVersion;
+                                    return (
+                                        <div key={`${revision.version}-${revision.created_at}`} className="rounded-2xl border border-slate-200/80 bg-slate-50 p-3">
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="flex items-center gap-2">
+                                                    <p className="font-bold text-ink">Version {revision.version}</p>
+                                                    {isLatest && (
+                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                                                            Current
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-xs uppercase tracking-[0.2em] font-semibold text-slate-400">{new Date(revision.created_at).toLocaleString()}</p>
+                                            </div>
+                                            <div className="mt-1.5 flex items-center justify-between gap-3">
+                                                <p className="text-xs text-slate-600">{revision.note}</p>
+                                                {!isLatest && restoreRevision && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
+                                                        onClick={() => void restoreRevision(revision.version)}
+                                                        className="shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                                                    >
+                                                        ↩ Restore v{revision.version}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                });
+                            })()
                         ) : (
                             <p className="text-sm text-slate-600">No revisions loaded yet for the active trip.</p>
                         )}

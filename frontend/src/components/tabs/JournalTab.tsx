@@ -1,5 +1,6 @@
 import React from 'react';
 import { Panel, FormField } from '../common/UIComponents.tsx';
+import { getCountryMetadata, type CountryMetadata } from '../../utils/globalTravelAtlas.ts';
 import type { JournalEntry } from '../../types/travel.ts';
 
 interface JournalTabProps {
@@ -18,6 +19,7 @@ interface JournalTabProps {
     displayBudget: number;
     displayKey: string;
     faqResults: Array<{ question: string; answer: string }>;
+    countryMeta?: CountryMetadata;
 }
 
 export default function JournalTab({
@@ -36,7 +38,10 @@ export default function JournalTab({
     displayBudget,
     displayKey,
     faqResults,
+    countryMeta,
 }: JournalTabProps) {
+    const resolvedMeta = countryMeta ?? getCountryMetadata(displayKey);
+    const { emergency, etiquette } = resolvedMeta;
     return (
         <div className="grid gap-6 lg:grid-cols-2 items-start" data-reveal>
             {/* Left Column: AI Travel Journal + Expense Logger */}
@@ -125,43 +130,50 @@ export default function JournalTab({
                     </div>
                 </Panel>
 
-                <Panel title="Emergency & Safety Hub" subtitle="Official hotlines & safety protocol" icon="🛡️">
+                <Panel title="Emergency & Safety Hub" subtitle={`Official hotlines for ${resolvedMeta.name}`} icon="🛡️">
                     <div className="grid gap-3 text-sm text-slate-700">
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             <div className="rounded-2xl border border-rose-200 bg-rose-50/80 p-3 text-center">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-rose-700">General Emergency</p>
-                                <p className="mt-1 text-xl font-black text-rose-900">112</p>
+                                <p className="mt-1 text-xl font-black text-rose-900">{emergency.general}</p>
                                 <p className="text-[10px] text-rose-600">Police, Fire, Medical</p>
                             </div>
                             <div className="rounded-2xl border border-sky-200 bg-sky-50/80 p-3 text-center">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Tourist Assistance</p>
-                                <p className="mt-1 text-xl font-black text-sky-900">1363</p>
-                                <p className="text-[10px] text-sky-600">24x7 Multi-lingual</p>
+                                <p className="mt-1 text-xl font-black text-sky-900">{emergency.tourist || emergency.general}</p>
+                                <p className="text-[10px] text-sky-600">24x7 Visitor Support</p>
                             </div>
                             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 text-center">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Ambulance</p>
-                                <p className="mt-1 text-xl font-black text-emerald-900">108</p>
+                                <p className="mt-1 text-xl font-black text-emerald-900">{emergency.ambulance}</p>
                                 <p className="text-[10px] text-emerald-600">Medical Dispatch</p>
                             </div>
                             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 text-center">
                                 <p className="text-[10px] font-bold text-slate-500">Police</p>
-                                <p className="text-base font-bold text-slate-800">100 / 112</p>
+                                <p className="text-base font-bold text-slate-800">{emergency.police}</p>
                             </div>
                             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 text-center">
-                                <p className="text-[10px] font-bold text-slate-500">Emergency Helpline</p>
-                                <p className="text-base font-bold text-slate-800">1091 / 911</p>
+                                <p className="text-[10px] font-bold text-slate-500">Region</p>
+                                <p className="text-sm font-bold text-slate-800">{resolvedMeta.region}</p>
                             </div>
                             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 text-center">
                                 <p className="text-[10px] font-bold text-slate-500">Fire</p>
-                                <p className="text-base font-bold text-slate-800">101 / 112</p>
+                                <p className="text-base font-bold text-slate-800">{emergency.fire || emergency.general}</p>
                             </div>
+                        </div>
+                        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-700 grid gap-1.5">
+                            <p className="font-bold text-ink">Local Etiquette & Practical Tips ({resolvedMeta.name})</p>
+                            <p><span className="font-semibold text-slate-900">Transit:</span> {etiquette.commute}</p>
+                            <p><span className="font-semibold text-slate-900">Water:</span> {etiquette.water}</p>
+                            <p><span className="font-semibold text-slate-900">Plugs:</span> {etiquette.plugs}</p>
+                            <p><span className="font-semibold text-slate-900">Tipping & Dress:</span> {etiquette.tipping} {etiquette.dress}</p>
                         </div>
                         <div className="mt-1 rounded-2xl bg-amber-50/90 border border-amber-200/80 p-3 text-xs text-amber-950">
                             <p className="font-bold flex items-center gap-1.5 text-amber-900">
                                 <span>📍</span> Traveler Safety Reminder for {displayKey}
                             </p>
                             <p className="mt-1 leading-5 text-amber-900/90">
-                                Keep digital copies of photo IDs and hotel vouchers stored in the Travel Files section. Tap water should be verified with your hotel. Official public transit and verified rides are recommended.
+                                Keep digital copies of photo IDs and hotel vouchers stored in the AI Concierge file vault. Use official metered transit or verified rideshare apps.
                             </p>
                         </div>
                     </div>
